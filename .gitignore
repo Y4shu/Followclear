@@ -1,0 +1,13 @@
+# Personal Instagram exports and generated account lists
+followers*.json
+following*.json
+*.csv
+*.zip
+*.bundle
+connections/
+followers_and_following/
+# Local tooling
+node_modules/
+.DS_Store
+.env
+.env.*
