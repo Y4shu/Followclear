@@ -11,3 +11,7 @@ node_modules/
 .DS_Store
 .env
 .env.*
+# Downloaded private exclusions and local test fixtures
+followclear-*-exclusions.json
+followclear-exclusions.json
+private-fixtures/

@@ -16,3 +16,38 @@ test('rejects unexpected files, malformed structures and unsafe usernames',()=>{
 test('empty complete exports have no connections',()=>{
  assert.deepEqual(compare(parseExport([],'followers_1.json').users,parseExport({relationships_following:[]},'following.json').users),{notback:[],fans:[],mutual:[]});
 });
+
+import {suggestCategory, reviewCandidates, parseExclusions} from '../dist/core.mjs';
+test('username hints are tentative and unknown names remain unknown', () => {
+ assert.equal(suggestCategory('wildflower.cafe'), 'Business');
+ assert.equal(suggestCategory('jules.artist'), 'Artist');
+ assert.equal(suggestCategory('weekend.company'), 'Company');
+ assert.equal(suggestCategory('daily.designs'), 'Creator');
+ assert.equal(suggestCategory('alex.rivers'), null);
+ assert.equal(suggestCategory('artemis'), null);
+ assert.equal(suggestCategory('CAFE.OLIVE'), 'Business');
+});
+test('keeping accounts excludes them without changing the original snapshot', () => {
+ const original = ['wildflower.cafe', 'alex.rivers'];
+ const kept = new Map([['wildflower.cafe', 'Business']]);
+ assert.deepEqual(reviewCandidates(original, kept), ['alex.rivers']);
+ assert.deepEqual(original, ['wildflower.cafe', 'alex.rivers']);
+ kept.delete('wildflower.cafe');
+ assert.deepEqual(reviewCandidates(original, kept), original);
+});
+test('saved exclusions normalize and only apply to current non-mutual accounts', () => {
+ const result = parseExclusions({format:'followclear-exclusions',version:1,accounts:[
+  {username:'WILDFLOWER.CAFE',category:'Business'},
+  {username:'someone.else',category:'Other'},
+  {username:'wildflower.cafe',category:'Creator'}
+ ]}, new Set(['wildflower.cafe']));
+ assert.deepEqual([...result.kept], [['wildflower.cafe','Creator']]);
+ assert.equal(result.skipped, 1);
+});
+test('invalid exclusions are rejected atomically', () => {
+ const allowed = new Set(['alex.rivers']);
+ assert.throws(() => parseExclusions({version:1,accounts:[]}, allowed));
+ assert.throws(() => parseExclusions({format:'followclear-exclusions',version:2,accounts:[]}, allowed));
+ assert.throws(() => parseExclusions({format:'followclear-exclusions',version:1,accounts:[{username:'<script>',category:'Other'}]}, allowed));
+ assert.throws(() => parseExclusions({format:'followclear-exclusions',version:1,accounts:[{username:'alex.rivers',category:'Verified creator'}]}, allowed));
+});
