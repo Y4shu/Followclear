@@ -28,3 +28,7 @@ Run `py -m http.server 8000 --directory dist` and open http://localhost:8000. No
 ## Product limits
 
 Account type, account size, professional status, and whether an account is currently following you cannot be established from a username. The app intentionally does not scrape profiles or use unofficial Instagram APIs. A missing username hint does not imply an account is personal. Exclusion files have no account identifier; use the file for the same Instagram account. An independently reviewed security/accessibility pass and successful browser acceptance testing are still required before making audit or conformance claims.
+
+## Name and profile-link checks
+
+Verify imported explicit display-name metadata renders above @username as text, including Unicode and quotes. Handles-only exports must say Name not in export and offer Add name. Add/Edit name must update search and CSV, reject no input beyond the 100-character limit, and clear on session reset. CSV names beginning with spreadsheet formula markers are prefixed and quoted. For a real import, click the @username and the Open Instagram to unfollow action and confirm each opens the correct encoded Instagram profile in a new tab. Finish unfollowing manually in Instagram. Sample accounts must stay fictional and show the sample dialog instead. Saved exclusions currently persist usernames and categories only, not manual names.

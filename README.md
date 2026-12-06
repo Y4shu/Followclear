@@ -43,3 +43,9 @@ Username hints are computed locally from complete handle segments (for example c
 Save exclusions downloads usernames and labels in a versioned local JSON file; Load exclusions validates the whole file before applying it, skips accounts absent from the current non-mutual list, and merges with existing choices. Import your Instagram export first and use an exclusions file from that same account. Exclusion files are private data. Labels and queues are otherwise discarded when the tab is reloaded or cleared. Lists use 50-row pagination; search, selection, and exports cover all matching pages.
 
 See GITHUB.md for Git Bash and VS Code instructions, and TESTING.md for the browser acceptance checklist and current verification limits.
+
+## Names and unfollow links
+
+Rows show a display name above the @username when explicit display_name, full_name, name, or string_map_data.Name metadata is provided. Standard Instagram follower exports may contain only handles, so missing names are marked rather than guessed. Add name / Edit name sets an unverified local label for the current tab. Search matches both names and handles; CSV exports include names with formula-injection protection. Names clear with the session and are not included in saved exclusions.
+
+For real imported accounts, both the @username and Open Instagram to unfollow are clickable profile links. Open the profile, choose Following, then Unfollow in Instagram. The application does not automate that action. Fictional sample accounts intentionally have no real profile link.

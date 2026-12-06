@@ -1,11 +1,11 @@
-import {parseExport, compare, KEEP_CATEGORIES, suggestCategory, reviewCandidates, parseExclusions} from './core.mjs';
+import {parseExport, compare, KEEP_CATEGORIES, suggestCategory, reviewCandidates, parseExclusions, cleanDisplayName, csvCell} from './core.mjs';
 const $ = selector => document.querySelector(selector);
 const PAGE_SIZE = 50;
 let data = null, filter = 'notback', sample = false, page = 0, importVersion = 0;
-const queue = new Set(), selected = new Set(), kept = new Map();
+const queue = new Set(), selected = new Set(), kept = new Map(), displayNames = new Map();
 const titles = {notback:'Not following you back', fans:'You don’t follow back', mutual:'Mutual connections', queue:'Review queue', kept:'Kept accounts'};
 const descriptions = {
- notback:'Non-mutual connections, excluding accounts you chose to keep.',
+ notback:'Open a profile, then choose Following → Unfollow on Instagram. Kept accounts are excluded.',
  fans:'Accounts in your followers that you aren’t following.',
  mutual:'You both follow each other.',
  queue:'Open a profile, unfollow on Instagram, then mark it reviewed.',
@@ -21,7 +21,7 @@ function visible() {
  const hintFilter = filter === 'notback' ? $('#hintFilter').value : 'all';
  return list().filter(user => {
   const hint = suggestCategory(user);
-  return user.includes(query) && (hintFilter === 'all' || hintFilter === 'any' && hint || hintFilter === 'unknown' && !hint || hintFilter === hint);
+  return (user.includes(query) || (displayNames.get(user) || '').toLowerCase().includes(query)) && (hintFilter === 'all' || hintFilter === 'any' && hint || hintFilter === 'unknown' && !hint || hintFilter === hint);
  }).sort((a,b) => $('#sort').value === 'asc' ? a.localeCompare(b) : b.localeCompare(a));
 }
 function button(text, action, className = 'text-button') {
@@ -50,8 +50,18 @@ function accountRow(user) {
  check.setAttribute('aria-label', 'Select ' + user);
  check.onchange = () => {check.checked ? selected.add(user) : selected.delete(user); updateSelection();};
  const avatar = document.createElement('span'); avatar.className = 'avatar'; avatar.textContent = user.slice(0,2).toUpperCase();
- const name = document.createElement('span'); name.className = 'username'; name.textContent = '@' + user;
- label.append(check, avatar, name);
+ const identity = document.createElement('span'); identity.className = 'account-identity';
+ const name = document.createElement(sample ? 'span' : 'a'); name.className = 'username'; name.textContent = '@' + user;
+ if (!sample) {name.href = 'https://www.instagram.com/' + encodeURIComponent(user) + '/'; name.target = '_blank'; name.rel = 'noopener noreferrer'; name.referrerPolicy = 'no-referrer';}
+ const fullName = document.createElement('strong'); fullName.className = 'display-name'; fullName.textContent = displayNames.get(user) || 'Name not in export';
+ const edit = button(displayNames.has(user) ? 'Edit name' : 'Add name', () => {
+  const content = document.createElement('div');
+  const copy = document.createElement('p'); copy.textContent = `Set a local display name for @${user}. This label is not verified and stays in this tab until you clear or reload it. Instagram exports may contain usernames only.`;
+  const input = document.createElement('input'); input.type = 'text'; input.maxLength = 100; input.value = displayNames.get(user) || ''; input.setAttribute('aria-label', 'Display name'); input.className = 'name-input';
+  const save = button('Save name', () => {const value = cleanDisplayName(input.value); value ? displayNames.set(user, value) : displayNames.delete(user); $('#info').close(); render();}, 'button primary');
+  content.append(copy, input, save); $('#infoTitle').textContent = 'Display name'; $('#infoBody').replaceChildren(content); $('#info').showModal(); input.focus();
+ }, 'text-button edit-name');
+ identity.append(fullName, name, edit); label.append(check, avatar, identity);
  const relation = document.createElement('div'); relation.className = 'connection-detail';
  const badge = document.createElement('span'); badge.className = 'relationship';
  badge.textContent = filter === 'kept' ? 'Kept · ' + kept.get(user) : filter === 'fans' ? 'Follows you' : filter === 'mutual' ? 'Mutual' : 'Not following back';
@@ -64,7 +74,7 @@ function accountRow(user) {
  if (sample) {
   action.append(button('Sample profile', () => show('Sample data', '<p>These are fictional accounts. Import your own export to open real profiles.</p>')));
  } else {
-  const link = document.createElement('a'); link.className = 'profile'; link.textContent = 'Open Instagram';
+  const link = document.createElement('a'); link.className = 'profile'; link.textContent = 'Open Instagram to unfollow'; link.title = 'On Instagram: Following → Unfollow';
   link.target = '_blank'; link.rel = 'noopener noreferrer'; link.referrerPolicy = 'no-referrer';
   link.href = 'https://www.instagram.com/' + encodeURIComponent(user) + '/'; action.append(link);
  }
@@ -127,7 +137,7 @@ $('#choose').onclick = () => $('#files').click();
 function resetData(next, isSample) {
  if ($('#info').open) $('#info').close();
  $('#infoBody').replaceChildren(); $('#infoTitle').textContent = '';
- data = next; sample = isSample; queue.clear(); kept.clear(); selected.clear(); filter = 'notback'; page = 0;
+ data = next; sample = isSample; queue.clear(); kept.clear(); selected.clear(); displayNames.clear(); filter = 'notback'; page = 0;
  $('#search').value = ''; $('#hintFilter').value = 'all'; setStatus(''); render();
 }
 async function importFiles(files) {
@@ -136,17 +146,19 @@ async function importFiles(files) {
  $('#message').textContent = 'Reading files locally…'; $('#choose').disabled = true;
  try {
   if (files.length > 200 || files.reduce((size,file) => size + file.size, 0) > 50*1024*1024) throw new Error('Please select up to 200 JSON files, totaling no more than 50 MB.');
-  const all = {followers:new Set(), following:new Set()}, seen = new Set(), names = new Set();
+  const all = {followers:new Set(), following:new Set()}, seen = new Set(), names = new Set(), importedNames = new Map();
   for (const file of files) {
    if (names.has(file.name.toLowerCase())) throw new Error('Duplicate filenames found. Use one account’s export at a time.');
    names.add(file.name.toLowerCase());
    let json; try {json = JSON.parse(await file.text());} catch {throw new Error('A selected file is not valid JSON. Extract the ZIP and select the JSON files inside.');}
-   const parsed = parseExport(json, file.name); seen.add(parsed.kind);
+   const parsed = parseExport(json, file.name); seen.add(parsed.kind); for (const [user,name] of parsed.displayNames) importedNames.set(user,name);
    for (const user of parsed.users) all[parsed.kind].add(user);
   }
   if (seen.size !== 2) throw new Error('Select following.json and all followers_*.json files together. Your current session has been kept.');
   if (version !== importVersion) return;
   resetData(compare(all.followers,all.following), false);
+  for (const [user,name] of importedNames) displayNames.set(user,name);
+  render();
   $('#message').textContent = `Loaded ${all.followers.size.toLocaleString()} followers and ${all.following.size.toLocaleString()} following from ${files.length} files. Check all follower parts are included. Load saved exclusions for this account if you have them.`;
  } catch (error) {if (version === importVersion) $('#message').textContent = error.message;}
  finally {if (version === importVersion) {$('#files').value = ''; $('#choose').disabled = false;}}
@@ -158,6 +170,8 @@ $('#drop').ondrop = event => {event.preventDefault(); $('#drop').classList.remov
 $('#demo').onclick = () => {
  importVersion++; $('#choose').disabled = false;
  resetData(compare(new Set(['alex.rivers','studio.maya','oliveandink','noah.travels','sundayswithsam','the.green.room','emily.creates']), new Set(['alex.rivers','studio.maya','oliveandink','noah.travels','atlas.studio','daily.designs','jules.artist','mila.outdoors','weekend.company','wildflower.cafe'])), true);
+ for (const [user,name] of [['alex.rivers','Alex Rivers'],['jules.artist','Jules · Artist'],['wildflower.cafe','Wildflower Café'],['atlas.studio','Atlas Studio'],['daily.designs','Daily Designs'],['weekend.company','Weekend Company']]) displayNames.set(user,name);
+ render();
  $('#message').textContent = 'Fictional sample accounts. Try keeping a creator or business, then restore it under Kept accounts.';
 };
 function changeFilter(next) {filter = next; selected.clear(); page = 0; $('#search').value = ''; $('#hintFilter').value = 'all'; setStatus(''); render();}
@@ -178,7 +192,7 @@ function download(text, type, filename) {
  const url = URL.createObjectURL(new Blob([text], {type})); const anchor = document.createElement('a'); anchor.href = url; anchor.download = filename; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 $('#download').onclick = () => {
- const csv = 'username,profile_url,list,user_label,username_hint\r\n' + visible().map(user => `${user},https://www.instagram.com/${user}/,${filter},${kept.get(user) || ''},${suggestCategory(user) || ''}`).join('\r\n');
+ const csv = 'display_name,username,profile_url,list,user_label,username_hint\r\n' + visible().map(user => [displayNames.get(user) || '', user, `https://www.instagram.com/${user}/`, filter, kept.get(user) || '', suggestCategory(user) || ''].map(csvCell).join(',')).join('\r\n');
  download(csv, 'text/csv;charset=utf-8', `followclear-${sample ? 'sample-' : ''}${filter}.csv`);
 };
 $('#saveKept').onclick = () => {
@@ -202,6 +216,6 @@ $('#keptFile').onchange = async event => {
 };
 function clearSession() {importVersion++; resetData(null,false); $('#choose').disabled = false; $('#files').value = ''; $('#keptFile').value = ''; $('#message').textContent = 'Session cleared. Imported data and exclusions have been discarded from the app.';}
 $('#clear').onclick = clearSession;
-window.addEventListener('pagehide', () => {importVersion++; data = null; sample = false; queue.clear(); kept.clear(); selected.clear(); $('#rows').replaceChildren(); $('#infoBody').replaceChildren(); $('#infoTitle').textContent = '';});
+window.addEventListener('pagehide', () => {importVersion++; data = null; sample = false; queue.clear(); kept.clear(); selected.clear(); displayNames.clear(); $('#rows').replaceChildren(); $('#infoBody').replaceChildren(); $('#infoTitle').textContent = '';});
 window.addEventListener('pageshow', event => {if (event.persisted) clearSession();});
 render();

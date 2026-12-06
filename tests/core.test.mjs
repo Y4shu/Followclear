@@ -51,3 +51,16 @@ test('invalid exclusions are rejected atomically', () => {
  assert.throws(() => parseExclusions({format:'followclear-exclusions',version:1,accounts:[{username:'<script>',category:'Other'}]}, allowed));
  assert.throws(() => parseExclusions({format:'followclear-exclusions',version:1,accounts:[{username:'alex.rivers',category:'Verified creator'}]}, allowed));
 });
+
+import {cleanDisplayName, csvCell} from '../dist/core.mjs';
+test('display names are optional; username titles are never presented as full names', () => {
+ const result = parseExport({relationships_following:[{title:'wildflower.cafe',display_name:'Wildflower Café',string_list_data:[{value:'wildflower.cafe'}]},{title:'alex.rivers',string_list_data:[{value:'alex.rivers'}]}]},'following.json');
+ assert.equal(result.displayNames.get('wildflower.cafe'), 'Wildflower Café');
+ assert.equal(result.displayNames.has('alex.rivers'), false);
+});
+test('manual display names are bounded and CSV names cannot become spreadsheet formulas', () => {
+ assert.equal(cleanDisplayName('  Alex\nRivers  '), 'AlexRivers');
+ assert.equal(cleanDisplayName('x'.repeat(200)).length, 100);
+ assert.equal(csvCell('=HYPERLINK("bad")'), '"\'=HYPERLINK(""bad"")"');
+ assert.equal(csvCell('Café, "Olive"'), '"Café, ""Olive"""');
+});
